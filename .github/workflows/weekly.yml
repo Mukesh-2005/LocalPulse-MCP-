@@ -1,0 +1,93 @@
+name: Weekly lead run
+
+on:
+  schedule:
+    # Monday 02:30 UTC = 08:00 IST. GitHub may start scheduled runs late (sometimes by an hour or more);
+    # that is fine because every run catches up on everything since the last report.
+    - cron: "30 2 * * 1"
+  workflow_dispatch:        # the "Run workflow" button
+
+# Runs never overlap: a second run waits for the first (the database file cannot be merged).
+concurrency:
+  group: leads-db
+  cancel-in-progress: false
+
+permissions:
+  contents: write           # to save the database on the data branch
+  issues: write             # to post the report and failure alerts
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      LEADS_DB: ${{ github.workspace }}/data-branch/leads.db
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the data branch the first time
+        run: |
+          if ! git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            START=$(git rev-parse HEAD)
+            git config user.name "leads-bot"
+            git config user.email "leads-bot@users.noreply.github.com"
+            git checkout --orphan data
+            git rm -rf . >/dev/null
+            git commit --allow-empty -m "Create data branch (holds only the database)"
+            git push origin data
+            git checkout --force "$START"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: data
+          path: data-branch
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install duckdb
+
+      - name: Tests (a quick safety net before touching the data)
+        run: python -m unittest discover -s tests
+
+      - name: Fetch both sources, import, and group duplicates
+        run: python -m leads update
+
+      - name: Check websites (time-capped; anything unfinished continues next week)
+        run: python -m leads check-websites --max-minutes 40
+
+      - name: Build the report and post it as an Issue
+        run: python -m leads report --post
+
+      - name: Export the full ranked list
+        run: python -m leads leads --out data/leads.csv
+
+      - name: Keep the full list for 14 days (contains phone numbers; visible to repo collaborators only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: leads-csv
+          path: data/leads.csv
+          retention-days: 14
+
+      - name: Save the database to the data branch
+        run: |
+          cd data-branch
+          git config user.name "leads-bot"
+          git config user.email "leads-bot@users.noreply.github.com"
+          git add leads.db
+          if git diff --cached --quiet; then
+            echo "Database unchanged."
+          else
+            git commit -m "Update database $(date -u +%F)"
+            git push origin HEAD:data
+          fi
+
+      - name: Open an issue if anything above failed
+        if: failure()
+        run: |
+          gh issue create \
+            --title "Weekly lead run FAILED ($(date -u +%F))" \
+            --body "The weekly run did not finish. Nothing was saved, so the next run starts from the last good data. Details: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

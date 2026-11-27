@@ -1,0 +1,10 @@
+# Known chains / franchises to exclude from leads (one name per line, matched anywhere in the business name).
+# Names under 5 letters are ignored to avoid false matches. Add more as you verify them.
+# From the hand spot-check:
+Realme
+Naturals
+Adyar Ananda Bhavan
+# Obvious national chains seen in the data:
+Subway
+Brand Factory
+Toni & Guy

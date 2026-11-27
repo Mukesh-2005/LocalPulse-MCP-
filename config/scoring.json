@@ -1,0 +1,28 @@
+{
+  "_note": "Points added for each reason a business looks like a good lead. Edit freely; the report shows every point awarded. These weights are starting guesses, not measured results: tune them from real outcomes once leads are contacted.",
+  "weights": {
+    "broken_website": 40,
+    "no_website": 30,
+    "possible_website": 10,
+    "social_only": 15,
+    "mobile_number": 10,
+    "landline_number": 4,
+    "in_both_sources": 8,
+    "has_email": 3,
+    "has_address": 2,
+    "confidence_max": 10,
+    "osm_only_confidence": 0.7,
+    "distance_max": 6,
+    "max_score": 100
+  },
+  "category_points": {
+    "default": 4,
+    "groups": [
+      {"points": 12, "words": ["clinic", "clinics", "doctor", "doctors", "dental", "dentist", "hospital", "veterinary", "pharmacy"]},
+      {"points": 10, "words": ["salon", "beauty", "spa", "gym", "fitness", "studio", "academy"]},
+      {"points": 8, "words": ["restaurant", "cafe", "coffee", "bakery", "dessert", "sweets", "sweet", "food", "bistro", "bar", "pub", "grill",
+                              "store", "shop", "boutique", "clothes", "clothing", "fashion", "jewelry", "jewellery", "electronics",
+                              "furniture", "optical", "florist", "gift", "tailor", "hotel", "guest"]}
+    ]
+  }
+}

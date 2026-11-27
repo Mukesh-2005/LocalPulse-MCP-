@@ -1,0 +1,12 @@
+[
+  {
+    "name": "neelankarai",
+    "lat": 12.949,
+    "lon": 80.255,
+    "radius_m": 10000,
+    "std_code": "44",
+    "osm_extract_url": "https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf",
+    "min_records": {"osm": 500, "overture": 3000},
+    "max_age_days": {"osm": 4, "overture": 60}
+  }
+]

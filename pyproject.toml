@@ -1,0 +1,10 @@
+[project]
+name = "neelankarai-leads"
+version = "0.1.0"
+description = "Free, automated local-business lead finder (OpenStreetMap + Overture Maps), starting with Neelankarai, Chennai"
+requires-python = ">=3.10"
+dependencies = []          # Stage 1 uses only the standard library
+
+[project.optional-dependencies]
+fetch = ["duckdb"]         # Stage 2: reading Overture Maps
+mcp = ["mcp>=2,<3"]        # Last stage: optional MCP wrapper

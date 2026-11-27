@@ -1,0 +1,41 @@
+name: Connectivity check (run once by hand)
+
+# Proves, before the first real weekly run, that a GitHub runner can: reach Geofabrik, read Overture Maps,
+# and post an Issue. Start it from the Actions tab: "Connectivity check" -> "Run workflow".
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install duckdb
+
+      - name: Can the runner reach Geofabrik (the OpenStreetMap file)?
+        run: |
+          curl -sSI -A "NeelankaraiLeads/0.1 (private research project)" \
+            https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf | head -n 12
+
+      - name: Can the runner read Overture Maps (the real fetcher, Neelankarai area)?
+        run: |
+          python -m leads fetch --source overture --out "$RUNNER_TEMP/overture_test.json"
+          cat "$RUNNER_TEMP/overture_test.meta.json"
+
+      - name: Can the job post an Issue?
+        run: |
+          python - <<'EOF'
+          from leads import github
+          print(github.post_issue("Connectivity test (safe to close)",
+                                  "Posted by the connectivity check. If you can read this, report posting works."))
+          EOF

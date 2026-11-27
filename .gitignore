@@ -1,0 +1,10 @@
+# Data contains business phone numbers (personal data): never commit it to a public place.
+data/
+*.db
+*.csv
+*.json.bak
+__pycache__/
+*.pyc
+.venv/
+venv/
+data-branch/
