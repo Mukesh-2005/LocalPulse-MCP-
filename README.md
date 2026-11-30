@@ -82,3 +82,14 @@ results unless `include_phone` is asked for. Nothing can change the database. Th
 The server is hand-written (no third-party packages) because the official `mcp` package needs compiled code that
 some locked-down Windows machines block. It was checked against a real Claude Code session. If the protocol
 changes, the official SDK can replace `leads/mcp_server.py`; `leads/queries.py` would not change.
+
+## Searching the leads without any AI (free)
+Both use the same query code as the MCP server and need only Python.
+```
+python -m leads --db data/leads_github.db search dental --website none --limit 10
+python -m leads --db data/leads_github.db details "Yash Dental"
+python -m leads --db data/leads_github.db html          # writes data/leads.html: open it in a browser
+```
+`html` makes one self-contained page with a search box and filters (website status, minimum score). Phone numbers
+are left out unless you add `--phones`; a page with phone numbers is personal data, so keep it private.
+Get the latest database with `git fetch origin data` then `git show origin/data:leads.db > data/leads_github.db`.

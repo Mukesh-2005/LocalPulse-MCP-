@@ -128,6 +128,55 @@ def cmd_check_websites(args):
     do_check_websites(open_db(args), args.min_confidence, args.limit, args.max_minutes, args.workers)
 
 
+def _utf8_console():
+    for stream in (sys.stdout, sys.stderr):              # Windows consoles default to cp1252
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+def cmd_search(args):
+    from . import queries
+    _utf8_console()
+    store = queries.LeadStore(args.db)
+    try:
+        res = queries.search_leads(store, " ".join(args.text), args.category or "", args.website or "",
+                                   args.min_score, args.limit, args.phones)
+    except (ValueError, FileNotFoundError) as e:
+        sys.exit(str(e))
+    print(f"{res['total_matches']} leads match (showing {res['returned']})")
+    print()
+    for l in res["leads"]:
+        print(f"#{l['rank']:<5} {l['score']:5.1f}  {l['name']}  [{l['category']}]")
+        print(f"        {l['website']}" + (f"  | {', '.join(l['phones'])}" if args.phones else "")
+              + f"  | {l.get('address') or 'no address'}")
+        print(f"        why: {'; '.join(l['why'][:3])}")
+
+
+def cmd_details(args):
+    from . import queries
+    _utf8_console()
+    try:
+        res = queries.lead_details(queries.LeadStore(args.db), " ".join(args.business), args.phones)
+    except FileNotFoundError as e:
+        sys.exit(str(e))
+    print(json.dumps(res, indent=2, ensure_ascii=False, default=str))
+
+
+def cmd_html(args):
+    from . import queries, webview
+    store = queries.LeadStore(args.db)
+    try:
+        leads = [queries.public_view(l, args.phones) for l in store.leads]
+    except FileNotFoundError as e:
+        sys.exit(str(e))
+    out = pathlib.Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(webview.build_html(leads, db.utcnow().replace("T", " ").replace("Z", " UTC"), args.phones),
+                   encoding="utf-8")
+    print(f"{len(leads)} leads written to {out}. Open it in a browser."
+          + (" It contains phone numbers: keep it private." if args.phones else ""))
+
+
 def cmd_mcp(args):
     from .mcp_server import main as serve_mcp
     serve_mcp(args.db)
@@ -245,6 +294,25 @@ def main(argv=None):
     s.add_argument("--max-minutes", type=float, help="stop starting new checks after this long")
     s.add_argument("--workers", type=int, default=16)
     s.set_defaults(fn=cmd_check_websites)
+
+    s = sub.add_parser("search", help="search the leads from the command line (no AI needed)")
+    s.add_argument("text", nargs="*", help="words that must all appear in the name, address or type")
+    s.add_argument("--category", help="business type, e.g. dental, restaurant, salon")
+    s.add_argument("--website", choices=["broken", "none", "possible"])
+    s.add_argument("--min-score", type=float, default=0)
+    s.add_argument("--limit", type=int, default=10)
+    s.add_argument("--phones", action="store_true", help="show phone numbers (personal data)")
+    s.set_defaults(fn=cmd_search)
+
+    s = sub.add_parser("details", help="everything known about one business (name or entity_id)")
+    s.add_argument("business", nargs="+")
+    s.add_argument("--phones", action="store_true")
+    s.set_defaults(fn=cmd_details)
+
+    s = sub.add_parser("html", help="write a searchable web page of the leads (open it in a browser)")
+    s.add_argument("--out", default=str(ROOT / "data" / "leads.html"))
+    s.add_argument("--phones", action="store_true", help="include phone numbers (personal data: keep private)")
+    s.set_defaults(fn=cmd_html)
 
     sub.add_parser("mcp", help="run the read-only MCP server (stdio) for Claude and other MCP clients").set_defaults(fn=cmd_mcp)
 
