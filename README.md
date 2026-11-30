@@ -20,7 +20,7 @@ Free tools only: Python, SQLite, GitHub Actions. MCP is an optional last layer.
 6. Written, not yet run on GitHub: `.github/workflows/weekly.yml` (Monday 08:00 IST: fetch, import, website check,
    post the report as an Issue, save the database to the private `data` branch, open an Issue if anything fails)
    and `connectivity-check.yml` (run once by hand first). Unproven until the first real run.
-7. Last, optional: MCP wrapper.
+7. Done: read-only MCP server (`python -m leads mcp`), so Claude can answer questions about the leads. See below.
 
 ## Use
 ```
@@ -66,3 +66,19 @@ Check each record's license field before redistributing the data.
 5. After that it runs by itself every Monday at 02:30 UTC (08:00 IST). GitHub may start it late; the next run
    catches up on anything missed. The database lives on the `data` branch (file `leads.db`).
 Free private-repo allowance is 2,000 Actions minutes a month; a weekly run uses a small part of it.
+
+## MCP server (ask Claude about the leads)
+Read-only. Three tools: `lead_stats`, `search_leads` (filter by words, business type, website status, score), and
+`lead_details` (everything about one business, including why it is not a lead). Phone numbers are left out of
+results unless `include_phone` is asked for. Nothing can change the database. The weekly job never uses it.
+
+1. Get the latest database from the private `data` branch:
+   `git fetch origin data` then `git show origin/data:leads.db > data/leads.db`
+2. Register it with Claude Code (paths are examples; use your own):
+   `claude mcp add neelankarai-leads -e LEADS_DB=C:/path/to/data/leads.db -e PYTHONPATH=C:/path/to/neelankarai-leads -- python -m leads mcp`
+3. Ask things like: "How many leads have a broken website?", "Show dental clinics with no website found",
+   "Why is <business name> not a lead?"
+
+The server is hand-written (no third-party packages) because the official `mcp` package needs compiled code that
+some locked-down Windows machines block. It was checked against a real Claude Code session. If the protocol
+changes, the official SDK can replace `leads/mcp_server.py`; `leads/queries.py` would not change.

@@ -128,6 +128,11 @@ def cmd_check_websites(args):
     do_check_websites(open_db(args), args.min_confidence, args.limit, args.max_minutes, args.workers)
 
 
+def cmd_mcp(args):
+    from .mcp_server import main as serve_mcp
+    serve_mcp(args.db)
+
+
 def cmd_stats(args):
     conn = open_db(args)
     for r in conn.execute("SELECT source, COUNT(*) n, SUM(missing_since IS NOT NULL) m FROM places GROUP BY source"):
@@ -240,6 +245,8 @@ def main(argv=None):
     s.add_argument("--max-minutes", type=float, help="stop starting new checks after this long")
     s.add_argument("--workers", type=int, default=16)
     s.set_defaults(fn=cmd_check_websites)
+
+    sub.add_parser("mcp", help="run the read-only MCP server (stdio) for Claude and other MCP clients").set_defaults(fn=cmd_mcp)
 
     s = sub.add_parser("stats")
     s.add_argument("--min-confidence", type=float, default=0.7)
