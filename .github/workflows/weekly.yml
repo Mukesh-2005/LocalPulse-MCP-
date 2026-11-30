@@ -6,6 +6,10 @@ on:
     # that is fine because every run catches up on everything since the last report.
     - cron: "30 2 * * 1"
   workflow_dispatch:        # the "Run workflow" button
+    inputs:
+      web_minutes:
+        description: "Minutes allowed for website checks (use 120 for the very first run)"
+        default: "40"
 
 # Runs never overlap: a second run waits for the first (the database file cannot be merged).
 concurrency:
@@ -19,7 +23,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 240
     env:
       LEADS_DB: ${{ github.workspace }}/data-branch/leads.db
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -56,10 +60,10 @@ jobs:
       - name: Fetch both sources, import, and group duplicates
         run: python -m leads update
 
-      - name: Check websites (time-capped; anything unfinished continues next week)
-        run: python -m leads check-websites --max-minutes 40
+      - name: Check websites (time-capped; anything unfinished continues on the next run)
+        run: python -m leads check-websites --max-minutes ${{ inputs.web_minutes || 40 }}
 
-      - name: Build the report and post it as an Issue
+      - name: Build the report and post it as an Issue (waits until website checks are complete)
         run: python -m leads report --post
 
       - name: Export the full ranked list

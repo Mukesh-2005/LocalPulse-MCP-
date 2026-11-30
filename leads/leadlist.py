@@ -81,6 +81,12 @@ def passes_basic(lead, min_confidence=0.7, category_words=None):
     return True
 
 
+def unchecked_share(leads, min_confidence=0.7, category_words=None):
+    """(unchecked, total) among the businesses that should have had a website check."""
+    cands = [l for l in leads if passes_basic(l, min_confidence, category_words)]
+    return sum(1 for l in cands if l.get("web_status") is None), len(cands)
+
+
 def is_lead(lead, min_confidence=0.7, category_words=None):
     """A lead passes the basic checks AND has no working website:
     - a website we found or confirmed working -> not a lead

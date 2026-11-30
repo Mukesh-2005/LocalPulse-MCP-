@@ -161,8 +161,18 @@ def load_meta():
     return meta
 
 
+MAX_UNCHECKED_SHARE = 0.02      # post the report only when at least 98% of candidates have had a website check
+
+
 def cmd_report(args):
     conn = open_db(args)
+    words = leadlist.load_category_words(CATEGORIES)
+    unchecked, total = leadlist.unchecked_share(leadlist.build_leads(conn), args.min_confidence, words)
+    if total and unchecked / total > MAX_UNCHECKED_SHARE and not args.allow_unchecked:
+        print(f"NO REPORT YET: website checks are incomplete ({unchecked} of {total} businesses still unchecked). "
+              "The data is saved; the checks continue on the next run and the report goes out once they are done. "
+              "(Use --allow-unchecked to override.)")
+        return
     ranked = ranked_leads(conn, args.min_confidence, args.locality)
     now = db.utcnow()
     body, stats = report.build_report(conn, ranked, now, load_meta(), top=args.top, place=args.locality.title())
@@ -242,6 +252,7 @@ def main(argv=None):
     s.add_argument("--out", default=str(ROOT / "data" / "report.md"))
     s.add_argument("--post", action="store_true", help="post as a GitHub Issue (needs GITHUB_TOKEN/GITHUB_REPOSITORY)")
     s.add_argument("--dry-run", action="store_true", help="write the file but do not remember this report")
+    s.add_argument("--allow-unchecked", action="store_true", help="report even if website checks are incomplete")
     s.set_defaults(fn=cmd_report)
 
     s = sub.add_parser("leads")

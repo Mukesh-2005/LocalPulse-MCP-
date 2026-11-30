@@ -117,6 +117,36 @@ class Report(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM report_leads WHERE report_id=?", (rid,)).fetchone()[0], 5)
 
 
+class Gate(unittest.TestCase):
+    def test_unchecked_share_counts_only_candidates(self):
+        conn = seeded(4)
+        leads = leadlist.build_leads(conn)
+        self.assertEqual(leadlist.unchecked_share(leads), (4, 4))
+        with conn:
+            conn.execute("INSERT INTO entity_web_status SELECT entity_id, 'none_found', NULL, '2026-11-01T00:00:00Z' "
+                         "FROM places LIMIT 3")
+        self.assertEqual(leadlist.unchecked_share(leadlist.build_leads(conn)), (1, 4))
+
+    def test_report_waits_until_checks_are_done(self):
+        import tempfile
+        from leads import cli
+        conn = seeded(3)
+        path = os.path.join(tempfile.mkdtemp(), "t.db")
+        import sqlite3
+        disk = sqlite3.connect(path)
+        conn.backup(disk)
+        disk.close()
+        args = cli.argparse.Namespace(db=path, min_confidence=0.7, top=50, locality="neelankarai",
+                                      out=os.path.join(tempfile.mkdtemp(), "r.md"), post=False, dry_run=False,
+                                      allow_unchecked=False)
+        cli.cmd_report(args)                                     # nothing checked yet: no report, nothing remembered
+        self.assertFalse(os.path.exists(args.out))
+        self.assertEqual(sqlite3.connect(path).execute("SELECT COUNT(*) FROM reports").fetchone()[0], 0)
+        args.allow_unchecked = True
+        cli.cmd_report(args)                                     # override works
+        self.assertTrue(os.path.exists(args.out))
+
+
 class FakeGitHub(http.server.BaseHTTPRequestHandler):
     seen = []
 
