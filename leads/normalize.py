@@ -54,6 +54,27 @@ NON_OWN_HOSTS = (
     "timescity.com", "placestars.com", "dineout.co.in", "magicpin.in", "practo.com", "lybrate.com",
     "yellowpages.in", "booking.com", "makemytrip.com", "agoda.com", "restaurantguru.com", "nearbuy.com",
     "eazydiner.com", "bookmyshow.com", "wanderlog.com", "foursquare.com", "yelp.com",
+    # hotel / stay / travel booking platforms (the property has a listing page, not its own site)
+    "oyorooms.com", "fabhotels.com", "treebo.com", "goibibo.com", "cleartrip.com", "ixigo.com", "yatra.com",
+    "trivago.in", "trivago.com", "hotels.com", "expedia.com", "airbnb.com", "airbnb.co.in", "trip.com", "zostel.com",
+    # shopping marketplaces (a seller page is not the shop's own site)
+    "amazon.in", "amazon.com", "flipkart.com", "meesho.com", "myntra.com", "snapdeal.com", "indiamart.com",
+    "tradeindia.com", "exportersindia.com",
+    # doctor / health / service listing platforms
+    "getmy.clinic", "credihealth.com", "1mg.com", "pharmeasy.in", "netmeds.com", "docplexus.com", "medindia.net",
+    "urbancompany.com", "housejoy.in", "wedmegood.com", "weddingwire.in", "shaadisaga.com",
+    # property portals, local-business listing portals, map and data sites
+    "99acres.com", "magicbricks.com", "housing.com", "nobroker.in", "commonfloor.com", "squareyards.com",
+    "asklaila.com", "hotfrog.in", "tupalo.com", "cityinfo.in", "mappls.com", "mapmyindia.com", "waze.com",
+    "openstreetmap.org", "wikipedia.org", "wikidata.org", "maps.apple.com",
+    # small-business listing / mini-page vendors
+    "ueniweb.com", "singleinterface.com",
+    # more social and link-in-bio sites
+    "pinterest.com", "tiktok.com", "threads.net", "t.me", "telegram.me", "snapchat.com", "quora.com", "reddit.com",
+    "linkin.bio", "lnk.bio", "bio.link", "taplink.cc", "beacons.ai", "campsite.bio",
+    # link shorteners and deep-link services (they hide the real target)
+    "bit.ly", "tinyurl.com", "t.co", "g.co", "rb.gy", "cutt.ly", "is.gd", "ow.ly", "wa.link", "onelink.me",
+    "app.link", "page.link", "zoma.to", "swiggy.link", "maps.app.goo.gl",
 )
 
 
@@ -87,8 +108,8 @@ def normalize_url(raw):
     path = p.path.rstrip("/")
     canon = host + path + (("?" + p.query) if p.query else "")
     non_own = any(host == h or host.endswith("." + h) for h in NON_OWN_HOSTS)
-    if host.endswith("google.com") and path.startswith("/maps"):
-        non_own = True
+    if (host == "google.com" or host.endswith(".google.com")) and host != "sites.google.com":
+        non_own = True                     # any Google page (search, maps, business profile); Google Sites is a real site
     return canon, not non_own
 
 

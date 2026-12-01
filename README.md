@@ -93,3 +93,14 @@ python -m leads --db data/leads_github.db html          # writes data/leads.html
 `html` makes one self-contained page with a search box and filters (website status, minimum score). Phone numbers
 are left out unless you add `--phones`; a page with phone numbers is personal data, so keep it private.
 Get the latest database with `git fetch origin data` then `git show origin/data:leads.db > data/leads_github.db`.
+
+## What counts as the business's own website
+- **Not their own website:** social pages, directories, booking and shopping platforms, link shorteners, any Google
+  page (except Google Sites), Wikipedia, and small-business listing vendors. The list is `NON_OWN_HOSTS` in
+  `leads/normalize.py`. A business whose only "website" is one of these is treated as having no website.
+- **Shared brand sites:** a site used by 3 or more different businesses is a chain's store pages, so those businesses
+  are flagged as chains. Free site builders (`name.wixsite.com`, `name.blogspot.com`) are grouped by the full host, so
+  each business there still counts as having its own website. Exceptions go in `config/shared_hosts_ok.txt`.
+- **Brand-controlled names:** `config/chains.txt` (a line starting with `^` must match the start of the name, e.g. `^OYO`).
+- **Audit it:** `python -m leads --db <db> domains` lists the shared sites and the platform pages with their counts.
+- **When the rules change** the checker re-checks older results on the next run (`CHECKER_VERSION` in `webcheck.py`).

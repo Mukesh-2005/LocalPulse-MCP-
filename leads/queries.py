@@ -32,7 +32,7 @@ def open_readonly(path):
 def _website_label(lead):
     s = lead.get("web_status")
     return ("broken website" if s == "known_broken" else "possible website (needs a look)" if s == "found_possible"
-            else "working website" if s in ("known_ok", "found_confirmed") else "no website found" if s
+            else "working website" if s in ("known_ok", "found_confirmed") else "no website found (unverified)" if s
             else "not checked yet")
 
 

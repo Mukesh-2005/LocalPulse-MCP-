@@ -57,7 +57,8 @@ class Report(unittest.TestCase):
         conn = seeded(2)
         # one business is not a lead at first because its website works
         with conn:
-            conn.execute("INSERT INTO entity_web_status VALUES ((SELECT MIN(entity_id) FROM places), 'known_ok', 'x.in', ?)", (T1,))
+            conn.execute("INSERT INTO entity_web_status (entity_id, status, website, checked_at) VALUES ((SELECT MIN(entity_id) FROM places), 'known_ok', 'x.in', ?)", (T1,))
+            conn.execute("UPDATE places SET websites = '[\"x.in\"]' WHERE entity_id = (SELECT MIN(entity_id) FROM places)")
         r1 = ranked(conn)
         self.assertEqual(len(r1), 1)
         _, s1 = report.build_report(conn, r1, NOW1)
@@ -123,7 +124,7 @@ class Gate(unittest.TestCase):
         leads = leadlist.build_leads(conn)
         self.assertEqual(leadlist.unchecked_share(leads), (4, 4))
         with conn:
-            conn.execute("INSERT INTO entity_web_status SELECT entity_id, 'none_found', NULL, '2026-11-01T00:00:00Z' "
+            conn.execute("INSERT INTO entity_web_status (entity_id, status, website, checked_at) SELECT entity_id, 'none_found', NULL, '2026-11-01T00:00:00Z' "
                          "FROM places LIMIT 3")
         self.assertEqual(leadlist.unchecked_share(leadlist.build_leads(conn)), (1, 4))
 

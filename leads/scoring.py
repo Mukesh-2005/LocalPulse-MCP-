@@ -39,7 +39,7 @@ def score_lead(lead, cfg, center=None):
     elif status == "found_possible":
         pts.append((w["possible_website"], "possible website found (needs a look)"))
     else:
-        pts.append((w["no_website"], "no website found" if status else "no website known (not checked yet)"))
+        pts.append((w["no_website"], "no website found (unverified)" if status else "no website known (not checked yet)"))
 
     if any(is_social(x) for x in lead["socials"]):
         pts.append((w["social_only"], "has a social page but no working website"))

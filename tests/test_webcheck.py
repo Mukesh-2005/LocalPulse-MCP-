@@ -1,5 +1,6 @@
 import http.server
 import threading
+import time
 import unittest
 
 from leads import db, leadlist, matcher, webcheck
@@ -35,7 +36,7 @@ class Candidates(unittest.TestCase):
         d = webcheck.candidate_domains("Vikram Dental CARE Clinic")
         self.assertIn("vikramdentalcareclinic.com", d)
         self.assertIn("vikramdentalcare.in", d)
-        self.assertLessEqual(len(d), 8)
+        self.assertLessEqual(len(d), 18)
 
     def test_short_or_non_latin_names_give_no_guess(self):
         self.assertEqual(webcheck.candidate_domains("ABC"), [])
@@ -70,6 +71,86 @@ class Robustness(unittest.TestCase):
         self.assertEqual(dict(res), {"none_found": 1})                     # the calm one was still checked
         self.assertTrue(any("Explode" in m for m in msgs))
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM entity_web_status").fetchone()[0], 1)
+
+
+class NewRules(unittest.TestCase):
+    def test_parked_rule(self):
+        lp = webcheck.looks_parked
+        self.assertTrue(lp("Parked Domain | easyDNS", "x" * 23))
+        self.assertTrue(lp("Coming Soon", "Coming soon"))
+        self.assertTrue(lp("", "Under construction"))
+        self.assertTrue(lp("Welcome", "Website coming soon"))
+        self.assertFalse(lp("Hotel Pinetree, Chennai", "Coming soon"))          # tiny page but a real title
+        self.assertFalse(lp("Rangachari Cloth Store", "under construction " + "word " * 120))   # not tiny
+        self.assertFalse(lp("Shop", "this domain is for sale " + "word " * 400))               # long real page
+
+    def test_phones_hidden_in_links_and_structured_data(self):
+        lead = ["+919876500001"]
+        wa = webcheck.html_to_text('<a href="https://wa.me/919876500001?text=hi">Chat</a>')
+        ld = webcheck.html_to_text('<script type="application/ld+json">{"@type":"Dentist","telephone":"+91 98765 00001"}</script>')
+        api = webcheck.html_to_text('<a href="https://api.whatsapp.com/send?phone=919876500001">x</a>')
+        for t in (wa, ld, api):
+            self.assertTrue(webcheck.phone_evidence(t, lead), t)
+        self.assertFalse(webcheck.phone_evidence(webcheck.html_to_text('<a href="https://wa.me/919999999999">x</a>'), lead))
+
+    def test_name_found_in_description_tags_of_an_empty_looking_page(self):
+        raw = ('<html><head><meta name="description" content="Vikram Dental Care clinic in Chennai">'
+               '<meta content="Vikram Dental Care" property="og:site_name"></head><body><div id="root"></div></body></html>')
+        p = Page("ok_https", 200, "https://x/", webcheck.html_to_text(raw), "")
+        self.assertTrue(webcheck.name_evidence(p, "Vikram Dental Care Clinic"))
+
+    def test_more_domain_guesses(self):
+        d = webcheck.candidate_domains("Vikram Dental Care Clinic")
+        for want in ("vikramdentalcare.co.in", "vikram-dental-care.com", "vikramdentalcarechennai.com"):
+            self.assertIn(want, d)
+        self.assertIn("saidental.com", webcheck.candidate_domains("Sri Sai Dental Clinic"))   # leading 'Sri' dropped
+        self.assertEqual(webcheck.candidate_domains("ABC"), [])                              # too short stays unguessable
+        for dom in d:
+            self.assertLessEqual(len(dom.split(".")[0]), 63)
+
+    def test_broken_listed_site_but_working_site_elsewhere(self):
+        site = {"https://vikramdentalcare.in": page("Vikram Dental. Call 98765 00001, Chennai")}
+        f = FakeFetcher(site, dns=["vikramdentalcare.in"])        # the listed 'old.in' does not resolve
+        status, found, checks = webcheck.check_entity(f, lead(websites=["old.in"]), {})
+        self.assertEqual((status, found), ("found_confirmed", "vikramdentalcare.in"))
+        self.assertEqual({c["kind"] for c in checks}, {"known", "guess"})
+
+    def test_broken_stays_broken_when_nothing_else_is_found(self):
+        status, site, _ = webcheck.check_entity(FakeFetcher(), lead(websites=["old.in"]), {})
+        self.assertEqual((status, site), ("known_broken", "old.in"))
+
+    def test_working_listed_site_is_not_searched_again(self):
+        f = FakeFetcher({"https://good.in": page("hello")})
+        webcheck.check_entity(f, lead(websites=["good.in"]), {})
+        self.assertTrue(all("good.in" in u for u in f.calls))
+
+    def test_possible_site_keeps_a_broken_listed_business_in_the_lead_list(self):
+        conn = fresh()
+        load(conn, "overture", [ov("a", "Vikram Dental Care Studio", phones=["+919876500001"], websites=["http://gone.in"]),
+                                ov("b", "Other Beauty Studio", lat=12.99, phones=["+919876500002"], websites=["http://gone2.in"])], T1)
+        matcher.assign_entities(conn)
+        f = FakeFetcher({"https://vikramdentalcare.in": page("Vikram Dental Care, Chennai", "Vikram Dental Care")},
+                        dns=["vikramdentalcare.in"])
+        webcheck.run_checks(conn, leadlist.build_leads(conn), f, NOW, workers=2, log=lambda *_: None)
+        leads = {l["name"]: l for l in leadlist.build_leads(conn)}
+        a, b = leads["Vikram Dental Care Studio"], leads["Other Beauty Studio"]
+        self.assertEqual((a["web_status"], b["web_status"]), ("found_possible", "known_broken"))
+        self.assertTrue(leadlist.is_lead(a))                      # worth a look, flagged
+        self.assertIn("POSSIBLE", leadlist.website_note(a))
+        self.assertTrue(leadlist.is_lead(b))
+
+    def test_none_found_wording_is_honest(self):
+        self.assertIn("unverified", leadlist.website_note({"web_status": "none_found"}))
+
+    def test_results_from_older_rules_are_rechecked(self):
+        now_ts = 1_800_000_000
+        recent = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts - 86400))
+        old = {"status": "none_found", "checked_at": recent, "checker_version": 1}
+        new = {"status": "none_found", "checked_at": recent, "checker_version": webcheck.CHECKER_VERSION}
+        ok_old = {"status": "known_ok", "checked_at": recent, "checker_version": 1}
+        self.assertTrue(webcheck.due(now_ts, old))
+        self.assertFalse(webcheck.due(now_ts, new))
+        self.assertFalse(webcheck.due(now_ts, ok_old))            # a working site stays working: no need to redo
 
 
 class Evidence(unittest.TestCase):
@@ -191,6 +272,9 @@ class _H(http.server.BaseHTTPRequestHandler):
             "/gone": (404, "nope", None),
             "/busy": (503, "busy", None),
             "/parked": (200, "<html><body>This domain is for sale</body></html>", None),
+            "/tiny_real": (200, "<html><head><title>Hotel Pinetree, Chennai</title></head><body>Coming soon</body></html>", None),
+            "/placeholder": (200, "<html><head><title>Coming Soon</title></head><body>Coming soon</body></html>", None),
+            "/parked_title": (200, "<html><head><title>Parked Domain | easyDNS</title></head><body>hi</body></html>", None),
             "/social": (302, "", "https://www.facebook.com/shop"),
         }
         code, body, loc = routes.get(self.path, (404, "", None))
@@ -222,6 +306,9 @@ class RealFetch(unittest.TestCase):
         self.assertEqual(webcheck.fetch_page(self.base + "/gone").outcome, "http_4xx")
         self.assertEqual(webcheck.fetch_page(self.base + "/busy").outcome, "http_5xx")
         self.assertEqual(webcheck.fetch_page(self.base + "/parked").outcome, "parked")
+        self.assertEqual(webcheck.fetch_page(self.base + "/parked_title").outcome, "parked")
+        self.assertEqual(webcheck.fetch_page(self.base + "/placeholder").outcome, "parked")
+        self.assertEqual(webcheck.fetch_page(self.base + "/tiny_real").outcome, "ok_http_only")   # real title: a real site
 
     def test_connection_refused_is_an_error_not_a_crash(self):
         self.assertIn(webcheck.fetch_page("http://127.0.0.1:1/").outcome, ("error", "timeout"))

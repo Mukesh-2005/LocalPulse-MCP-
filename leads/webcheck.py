@@ -31,10 +31,15 @@ NO_REAL_SITE = {"dns_fail", "parked", "redirect_to_social"}   # evidence the lis
 RECHECK_DAYS = {"none_found": 30, "found_possible": 30, "found_confirmed": 90,
                 "known_ok": 90, "known_broken": 14, "known_unclear": 7}
 
-PARKED_PHRASES = ("this domain is for sale", "buy this domain", "domain is for sale", "domain parking",
-                  "parked free", "parked domain", "this domain may be for sale", "hugedomains", "sedo.com",
-                  "future home of", "domain name is available", "is available for purchase",
-                  "website coming soon", "under construction")
+CHECKER_VERSION = 2          # bump when the rules change: older results are then re-checked on the next run
+
+# Clear signs of a parked / for-sale domain. A page with these and little text is parked.
+STRONG_PARKED = ("this domain is for sale", "buy this domain", "domain is for sale", "domain parking",
+                 "parked free", "parked domain", "this domain may be for sale", "hugedomains", "sedo.com",
+                 "domain name is available", "is available for purchase", "domain for sale")
+# Placeholder wording that real (tiny, JavaScript-built) sites can also contain. It only counts when the page is
+# tiny AND has no real title of its own.
+WEAK_PARKED = ("future home of", "website coming soon", "coming soon", "under construction")
 
 GENERIC_TOKENS = {"the", "and", "shop", "store", "stores", "chennai", "clinic", "clinics", "hospital", "restaurant",
                   "hotel", "cafe", "sweets", "bakery", "salon", "studio", "academy", "centre", "center", "care",
@@ -44,7 +49,7 @@ TRAILING_GENERIC = ("clinic", "hospital", "restaurant", "hotel", "cafe", "sweets
                     "academy", "centre", "center", "stores", "store", "shop", "mart")
 REGION_WORDS = ("chennai", "tamil nadu", "tamilnadu", "neelankarai", "injambakkam", "thiruvanmiyur", "sholinganallur",
                 "besant nagar", "adyar", "velachery", "palavakkam", "perungudi", "thoraipakkam", "omr", "ecr")
-TLDS = (".com", ".in")
+TLDS = (".com", ".in", ".co.in")
 
 
 @dataclass
@@ -64,11 +69,33 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_Redirects)
 
 
+def looks_parked(title, text):
+    text = text or ""
+    title_l = (title or "").lower().strip()
+    low = title_l + " " + text[:4000].lower()
+    if len(text) < 1500 and any(p in low for p in STRONG_PARKED):
+        return True
+    if len(text) < 400 and any(p in low for p in WEAK_PARKED):
+        # a real title means a real (if tiny) site; placeholders have no title or a placeholder one
+        return not title_l or any(p in title_l for p in WEAK_PARKED) or title_l in ("welcome", "home", "index")
+    return False
+
+
+META_NAMES = r"(?:description|og:title|og:site_name|og:description)"
+
+
 def html_to_text(raw):
-    tels = " ".join(re.findall(r'href=["\']tel:([^"\']+)', raw, flags=re.I))
+    """Visible text, preceded by the page description tags and followed by every phone number hidden in links or
+    structured data (tel: links, WhatsApp links, JSON-LD 'telephone'), because those are rarely in the visible text."""
+    phones = re.findall(r'href=["\']tel:([^"\']+)', raw, flags=re.I)
+    phones += re.findall(r'(?:wa\.me/|whatsapp\.com/send\?[^"\'\s]*?phone=)\+?(\d{10,15})', raw, flags=re.I)
+    phones += re.findall(r'"telephone"\s*:\s*"([^"]+)"', raw, flags=re.I)
+    phones += re.findall(r'"telephone"\s*:\s*\[([^\]]*)\]', raw, flags=re.I)
+    meta = re.findall(r'(?is)<meta[^>]+(?:name|property)=["\']' + META_NAMES + r'["\'][^>]*?content=["\']([^"\']*)', raw)
+    meta += re.findall(r'(?is)<meta[^>]+content=["\']([^"\']*)["\'][^>]*?(?:name|property)=["\']' + META_NAMES + r'["\']', raw)
     raw = re.sub(r"(?is)<(script|style|noscript).*?</\1>", " ", raw)
     text = re.sub(r"(?s)<[^>]+>", " ", raw)
-    return re.sub(r"\s+", " ", htmllib.unescape(text) + " " + tels).strip()
+    return re.sub(r"\s+", " ", htmllib.unescape(" ".join(meta) + " " + text) + " " + " ".join(phones)).strip()
 
 
 def fetch_page(url, timeout=8, max_bytes=300_000):
@@ -109,8 +136,7 @@ def fetch_page(url, timeout=8, max_bytes=300_000):
         text = html_to_text(raw)
     if any(host == h or host.endswith("." + h) for h in NON_OWN_HOSTS):
         return Page("redirect_to_social", status, final, text, title or "")
-    low = ((title or "") + " " + (text or "")[:4000]).lower()
-    if any(p in low for p in PARKED_PHRASES) and len(text or "") < 1500:
+    if looks_parked(title, text):
         return Page("parked", status, final, text, title or "")
     outcome = "ok_https" if final.startswith("https://") else "ok_http_only"
     return Page(outcome, status, final, text, title or "")
@@ -180,22 +206,34 @@ def evidence(page, lead):
     return None
 
 
-def candidate_domains(name, limit=6):
-    """Likely domains from a business name: 'Vikram Dental Care Clinic' -> vikramdentalcareclinic.com, vikramdentalcare.in ..."""
+LEADING_GENERIC = ("the", "sri", "shri", "new", "hotel", "royal", "super")
+
+
+def candidate_domains(name, limit=18):
+    """Likely domains from a business name. 'Vikram Dental Care Clinic' gives names such as
+    vikramdentalcare.com / .in / .co.in, with and without the trailing generic word, a leading 'Sri'/'The' dropped,
+    a 'chennai' suffix, and a hyphenated form."""
     toks = [t for t in re.split(r"[^a-z0-9]+", normalize_name_ascii(name)) if t]
     if not toks:
         return []
-    bases = ["".join(toks)]
     trimmed = list(toks)
     while len(trimmed) > 1 and trimmed[-1] in TRAILING_GENERIC:
         trimmed.pop()
-    bases.append("".join(trimmed))
+    stripped = list(trimmed)
+    while len(stripped) > 1 and stripped[0] in LEADING_GENERIC:
+        stripped.pop(0)
+    plain = ["".join(trimmed), "".join(toks)]
     if len(toks) >= 2:
-        bases.append("".join(toks[:2]))
+        plain.append("".join(toks[:2]))
+    plain.append("".join(stripped))
+    # Too short (a generic name like 'abc') is not a safe guess, and too long is not a valid domain label.
+    plain = [b for b in dict.fromkeys(plain) if 6 <= len(b) <= 60]
+    bases = list(plain)
+    if len(trimmed) >= 2 and 6 <= len("-".join(trimmed)) <= 60:
+        bases.append("-".join(trimmed))                      # sri-sai-dental
+    bases += [b + "chennai" for b in plain[:2] if len(b) + 7 <= 60]    # only names that were already long enough
     out = []
     for b in dict.fromkeys(bases):
-        if len(b) < 6 or len(b) > 60:        # too short to be a safe guess / too long to be a valid domain label
-            continue
         out.extend(b + tld for tld in TLDS)
     return out[:limit]
 
@@ -257,7 +295,14 @@ def discover(fetcher, lead, cache):
 
 def check_entity(fetcher, lead, cache):
     if lead["websites"]:
-        return check_known(fetcher, lead)
+        status, site, checks = check_known(fetcher, lead)
+        if status == "known_broken":
+            # The listed address may just be old or mistyped: the business can have a working site elsewhere.
+            d_status, d_site, d_checks = discover(fetcher, lead, cache)
+            checks = checks + d_checks
+            if d_status in ("found_confirmed", "found_possible"):
+                return d_status, d_site, checks
+        return status, site, checks
     return discover(fetcher, lead, cache)
 
 
@@ -268,6 +313,9 @@ def due(now_ts, status_row, lead=None):
         return True
     if lead is not None and status_row["status"].startswith("known") and not lead["websites"]:
         return True            # its listed website was removed or reclassified (e.g. a directory page): look again
+    if status_row["checker_version"] < CHECKER_VERSION and status_row["status"] in (
+            "none_found", "found_possible", "known_broken"):
+        return True            # checked with older, weaker rules: check again now
     age_days = (now_ts - time.mktime(time.strptime(status_row["checked_at"], "%Y-%m-%dT%H:%M:%SZ"))) / 86400
     return age_days >= RECHECK_DAYS[status_row["status"]]
 
@@ -282,9 +330,10 @@ def save(conn, entity_id, status, site, checks, now):
                 "final_url = excluded.final_url, evidence = excluded.evidence, checked_at = excluded.checked_at",
                 (entity_id, c["kind"], c["url"], c["outcome"], c["http_status"], c["final_url"], c["evidence"], now))
         conn.execute(
-            "INSERT INTO entity_web_status (entity_id, status, website, checked_at) VALUES (?, ?, ?, ?) "
-            "ON CONFLICT (entity_id) DO UPDATE SET status = excluded.status, website = excluded.website, "
-            "checked_at = excluded.checked_at", (entity_id, status, site, now))
+            "INSERT INTO entity_web_status (entity_id, status, website, checked_at, checker_version) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (entity_id) DO UPDATE SET status = excluded.status, "
+            "website = excluded.website, checked_at = excluded.checked_at, "
+            "checker_version = excluded.checker_version", (entity_id, status, site, now, CHECKER_VERSION))
 
 
 def run_checks(conn, leads, fetcher, now, workers=16, limit=None, max_seconds=None, log=print):

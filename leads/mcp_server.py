@@ -36,7 +36,7 @@ TOOLS = [
          "text": {"type": "string", "description": "words that must all appear in the name, address or type"},
          "category": {"type": "string", "description": "business type, e.g. dental, restaurant, salon, clothing"},
          "website": {"type": "string", "enum": ["", "broken", "none", "possible"],
-                     "description": "broken = listed website not working; none = no website found; "
+                     "description": "broken = listed website not working; none = no website found (unverified); "
                                     "possible = a website may exist, check it"},
          "min_score": {"type": "number", "description": "only leads scoring at least this (0-100)"},
          "limit": {"type": "integer", "description": "how many to return (1-50, default 10)"},

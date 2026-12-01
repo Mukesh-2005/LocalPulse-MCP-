@@ -1,0 +1,3 @@
+# Websites that are used by several businesses but are NOT a chain's shared site (one host per line, lower-case,
+# no 'www.'). Anything listed here is not flagged as a chain just because 3+ businesses use it.
+# Example: a legitimate shared-office or association site. Empty for now.

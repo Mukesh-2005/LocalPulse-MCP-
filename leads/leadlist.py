@@ -5,7 +5,7 @@ import pathlib
 import re
 from urllib.parse import quote_plus
 
-from .normalize import is_social
+from .normalize import is_social, normalize_name, normalize_url
 
 SOURCE_PRIORITY = {"osm": 0, "overture": 1}
 
@@ -33,6 +33,11 @@ def build_leads(conn):
         rs.sort(key=lambda r: (SOURCE_PRIORITY[r["source"]], -(r["confidence"] or 0)))
         confs = [r["confidence"] for r in rs if r["confidence"] is not None]
         located = next((r for r in rs if r["lat"] is not None), rs[0])   # OSM position preferred
+        all_sites = _union(rs, "websites")
+        own_sites = [u for u in all_sites if normalize_url(u)[1]]        # platform / directory pages do not count
+        web_status = rs[0]["web_status"]
+        if web_status and web_status.startswith("known") and not own_sites:
+            web_status = None            # its old verdict was about a page that is not its own site: needs a new check
         leads.append({
             "entity_id": eid,
             "name": rs[0]["name"],
@@ -42,12 +47,12 @@ def build_leads(conn):
             "address": next((r["address"] for r in sorted(rs, key=lambda r: -SOURCE_PRIORITY[r["source"]])
                              if r["address"]), None),
             "lat": located["lat"], "lon": located["lon"],
-            "phones": _union(rs, "phones"), "websites": _union(rs, "websites"),
+            "phones": _union(rs, "phones"), "websites": own_sites, "listing_pages": [u for u in all_sites if u not in own_sites],
             "socials": _union(rs, "socials"), "emails": _union(rs, "emails"),
             "sources": sorted({r["source"] for r in rs}),
             "confidence": max(confs) if confs else None,
             "is_chain": bool(rs[0]["is_chain"]), "verified": rs[0]["verified"],
-            "web_status": rs[0]["web_status"], "web_website": rs[0]["web_website"],
+            "web_status": web_status, "web_website": rs[0]["web_website"],
             "first_seen_at": min(r["first_seen_at"] for r in rs),
         })
     return leads
@@ -69,10 +74,23 @@ def category_ok(lead, words):
     return bool(words & set(re.split(r"[^a-z]+", text)))
 
 
+NOT_BUSINESS_NAMES = {"youtube", "facebook", "instagram", "google", "twitter"}
+
+
+def is_not_a_business(lead):
+    """Junk records: a platform's own name used as a place name, or a place that is really a Wikipedia article
+    (a locality or landmark), not a shop or service."""
+    if normalize_name(lead["name"]) in NOT_BUSINESS_NAMES:
+        return True
+    return any("wikipedia.org" in u or "wikidata.org" in u for u in lead.get("listing_pages", []))
+
+
 def passes_basic(lead, min_confidence=0.7, category_words=None):
     """Everything except the website question: phone, not a chain, not rejected by hand,
     shop/service category, decent confidence. These are the businesses worth a website check."""
     if not lead["phones"] or lead["is_chain"] or lead["verified"] == "rejected":
+        return False
+    if is_not_a_business(lead):
         return False
     if not category_ok(lead, category_words):
         return False
@@ -99,7 +117,7 @@ def is_lead(lead, min_confidence=0.7, category_words=None):
     status = lead.get("web_status")
     if status in ("found_confirmed", "known_ok"):
         return False
-    if lead["websites"] and status != "known_broken":
+    if lead["websites"] and status not in ("known_broken", "found_possible"):
         return False
     return True
 
@@ -112,7 +130,7 @@ def website_note(lead):
         return f"listed website not working: {lead.get('web_website')}"
     if status is None:
         return "website not checked yet"
-    return "no website found by the checker"
+    return "no website found by our checker (unverified)"
 
 
 def export_csv(leads, path):

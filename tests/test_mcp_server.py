@@ -27,10 +27,10 @@ def make_db():
     matcher.mark_chains(conn)
     ids = {r["name"]: r["entity_id"] for r in conn.execute("SELECT name, entity_id FROM places")}
     with conn:
-        conn.execute("INSERT INTO entity_web_status VALUES (?, 'known_ok', 'ok.in', ?)", (ids["Working Site Salon"], T1))
-        conn.execute("INSERT INTO entity_web_status VALUES (?, 'known_broken', 'gone.in', ?)", (ids["Broken Link Gym"], T1))
-        conn.execute("INSERT INTO entity_web_status VALUES (?, 'none_found', NULL, ?)", (ids["Zeta Dental Clinic"], T1))
-        conn.execute("INSERT INTO entity_web_status VALUES (?, 'none_found', NULL, ?)", (ids["Hot Biryani House"], T1))
+        conn.execute("INSERT INTO entity_web_status (entity_id, status, website, checked_at) VALUES (?, 'known_ok', 'ok.in', ?)", (ids["Working Site Salon"], T1))
+        conn.execute("INSERT INTO entity_web_status (entity_id, status, website, checked_at) VALUES (?, 'known_broken', 'gone.in', ?)", (ids["Broken Link Gym"], T1))
+        conn.execute("INSERT INTO entity_web_status (entity_id, status, website, checked_at) VALUES (?, 'none_found', NULL, ?)", (ids["Zeta Dental Clinic"], T1))
+        conn.execute("INSERT INTO entity_web_status (entity_id, status, website, checked_at) VALUES (?, 'none_found', NULL, ?)", (ids["Hot Biryani House"], T1))
     conn.close()
     return path, ids
 
@@ -91,7 +91,7 @@ class Queries(unittest.TestCase):
         s = queries.stats(self.store)
         self.assertEqual(s["leads"], 3)
         self.assertEqual(s["chains_excluded"], 1)
-        self.assertEqual(s["leads_by_website_status"], {"broken website": 1, "no website found": 2})
+        self.assertEqual(s["leads_by_website_status"], {"broken website": 1, "no website found (unverified)": 2})
 
     def test_database_is_read_only(self):
         conn = self.store.conn()

@@ -26,7 +26,7 @@ PAGE = """<!doctype html>
 <div class="bar">
  <input id="q" placeholder="Search name, address or type (e.g. dental, biryani, salon)" autofocus>
  <select id="w"><option value="">Any website status</option><option>broken website</option>
-  <option>no website found</option><option>possible website (needs a look)</option></select>
+  <option>no website found (unverified)</option><option>possible website (needs a look)</option></select>
  <input id="m" type="number" min="0" max="100" placeholder="Min score" style="width:110px">
 </div>
 <div id="count"></div>

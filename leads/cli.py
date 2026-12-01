@@ -14,6 +14,7 @@ DEFAULT_DB = os.environ.get("LEADS_DB", str(ROOT / "data" / "leads.db"))
 CONFIG = ROOT / "config" / "localities.json"
 CHAINS = ROOT / "config" / "chains.txt"
 CATEGORIES = ROOT / "config" / "lead_categories.txt"
+SHARED_OK = ROOT / "config" / "shared_hosts_ok.txt"
 SCORING = ROOT / "config" / "scoring.json"
 RAW_DIR = ROOT / "data" / "raw"
 CACHE_DIR = ROOT / "data" / "cache"
@@ -62,7 +63,7 @@ def do_import(conn, source, loc, file, min_records=None):
 
 def do_match(conn):
     created, merged = matcher.assign_entities(conn)
-    chains = matcher.mark_chains(conn, CHAINS)
+    chains = matcher.mark_chains(conn, CHAINS, shared_ok_file=SHARED_OK)
     print(f"match: {created} new businesses, {merged} records merged into an existing business, "
           f"{chains} chains flagged")
 
@@ -175,6 +176,29 @@ def cmd_html(args):
                    encoding="utf-8")
     print(f"{len(leads)} leads written to {out}. Open it in a browser."
           + (" It contains phone numbers: keep it private." if args.phones else ""))
+
+
+def cmd_domains(args):
+    """Audit: which websites are treated as 'shared brand site' and which as 'not their own website'."""
+    _utf8_console()
+    conn = open_db(args)
+    shared = matcher.shared_hosts(conn, 3, SHARED_OK)
+    print(f"{len(shared)} websites are used by 3+ different businesses: those businesses are treated as chain/brand outlets.")
+    print("Top shared sites (businesses | host):")
+    for h, ents in sorted(shared.items(), key=lambda kv: -len(kv[1]))[: args.top]:
+        print(f"  {len(ents):>4} | {h}")
+    from .normalize import normalize_url
+    import collections
+    listing = collections.defaultdict(set)
+    for r in conn.execute("SELECT entity_id, websites FROM places WHERE entity_id IS NOT NULL AND missing_since IS NULL"):
+        for u in json.loads(r["websites"]):
+            canon, own = normalize_url(u)
+            if canon and not own:
+                listing[canon.split("/")[0].removeprefix("www.")].add(r["entity_id"])
+    print(f"\n{len(listing)} listed websites are platforms/directories/social pages: NOT counted as the business's own website.")
+    print("Top ones (businesses | host):")
+    for h, ents in sorted(listing.items(), key=lambda kv: -len(kv[1]))[: args.top]:
+        print(f"  {len(ents):>4} | {h}")
 
 
 def cmd_mcp(args):
@@ -313,6 +337,10 @@ def main(argv=None):
     s.add_argument("--out", default=str(ROOT / "data" / "leads.html"))
     s.add_argument("--phones", action="store_true", help="include phone numbers (personal data: keep private)")
     s.set_defaults(fn=cmd_html)
+
+    s = sub.add_parser("domains", help="audit which websites count as shared brand sites or as platforms")
+    s.add_argument("--top", type=int, default=25)
+    s.set_defaults(fn=cmd_domains)
 
     sub.add_parser("mcp", help="run the read-only MCP server (stdio) for Claude and other MCP clients").set_defaults(fn=cmd_mcp)
 

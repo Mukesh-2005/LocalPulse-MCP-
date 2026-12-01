@@ -8,3 +8,22 @@ Adyar Ananda Bhavan
 Subway
 Brand Factory
 Toni & Guy
+Toni and Guy
+
+# Hotels whose business name is an aggregator's brand or code (e.g. "OYO 4664 Karapakkam"): the listing is
+# controlled by the platform, so these are not independent leads. ^ means the name must START with this.
+^OYO
+^Capital O
+^Collection O
+^SPOT ON
+^FabHotel
+^FabExpress
+^Treebo
+^Townhouse
+# Chains and brand-run hotels that use a place name as a suffix (so the name-count rule misses them):
+Health & Glow
+Green Trends
+Citadines
+Somerset
+W for Woman
+Tostem

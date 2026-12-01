@@ -10,7 +10,7 @@ import difflib
 import json
 import pathlib
 
-from .normalize import haversine_m, normalize_name
+from .normalize import haversine_m, normalize_name, normalize_url
 
 CELL = 0.003            # degrees, about 330 m
 NAME_RADIUS_M = 300     # same/similar name within this distance = same business
@@ -86,27 +86,54 @@ def assign_entities(conn):
 
 
 def load_seed_chains(path):
+    """Returns (contains, starts_with). A plain line matches anywhere in a name (5+ letters, to avoid accidents).
+    A line starting with ^ must match the START of the name and may be short, e.g. ^OYO matches 'OYO 4664 Karapakkam'."""
+    contains, prefixes = [], []
     if not path or not pathlib.Path(path).exists():
-        return []
-    seeds = []
+        return contains, prefixes
     for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
-        if line and not line.startswith("#"):
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("^"):
+            n = normalize_name(line[1:])
+            if len(n) >= 3:
+                prefixes.append(n)
+        else:
             n = normalize_name(line)
             if len(n) >= 5:
-                seeds.append(n)
-    return seeds
+                contains.append(n)
+    return contains, prefixes
 
 
-def mark_chains(conn, seed_file=None, threshold=3):
+def shared_hosts(conn, threshold=3, ok_file=None):
+    """{host: set(entity_id)} for websites used by `threshold` or more different businesses (www. ignored).
+
+    Grouped by the FULL host, so free site builders (a.wixsite.com, b.wixsite.com ...) are correctly not 'shared':
+    each business has its own subdomain. Hosts listed in `ok_file` are never treated as shared."""
+    ok = set()
+    if ok_file and pathlib.Path(ok_file).exists():
+        ok = {l.strip().lower() for l in pathlib.Path(ok_file).read_text(encoding="utf-8").splitlines()
+              if l.strip() and not l.startswith("#")}
+    users = collections.defaultdict(set)
+    for r in conn.execute("SELECT entity_id, websites FROM places WHERE entity_id IS NOT NULL AND missing_since IS NULL"):
+        for u in json.loads(r["websites"]):
+            canon, own = normalize_url(u)
+            if canon and own:
+                users[canon.split("/")[0].removeprefix("www.")].add(r["entity_id"])
+    return {h: e for h, e in users.items() if len(e) >= threshold and h not in ok}
+
+
+def mark_chains(conn, seed_file=None, threshold=3, shared_ok_file=None):
     """Flag entities that look like chains. Returns the number flagged.
 
     A business is a chain if: its source says it has a brand, OR its (non-generic) name belongs to
     `threshold` or more separate entities, OR it contains a name from the seed list.
+    Also a chain: any business whose website is shared by 3 or more different businesses (a brand's store pages).
     Known limit: branch names with a locality suffix ('Naturals Adyar') only count as a chain through
     the seed list or the brand tag.
     """
-    seeds = load_seed_chains(seed_file)
+    seeds, prefixes = load_seed_chains(seed_file)
     names_of = collections.defaultdict(set)
     branded = set()
     for r in conn.execute("SELECT entity_id, name_norm, brand FROM places "
@@ -117,11 +144,13 @@ def mark_chains(conn, seed_file=None, threshold=3):
     count = collections.Counter(n for names in names_of.values() for n in names)
 
     chains = set(branded)
+    for ents in shared_hosts(conn, 3, shared_ok_file).values():
+        chains |= ents
     for eid, names in names_of.items():
         for n in names:
             if len(n) >= 4 and n not in GENERIC_NAMES and count[n] >= threshold:
                 chains.add(eid)
-            if any(s in n for s in seeds):
+            if any(s in n for s in seeds) or (prefixes and n.startswith(tuple(prefixes))):
                 chains.add(eid)
     with conn:
         conn.execute("UPDATE entities SET is_chain = 0")

@@ -33,7 +33,7 @@ def _status_label(lead):
         return "listed website not working"
     if s == "found_possible":
         return "possible website: check"
-    return "no website found" if s else "not checked yet"
+    return "no website found (unverified)" if s else "not checked yet"
 
 
 def _table(leads, start=1):
@@ -63,11 +63,11 @@ def build_report(conn, leads, now, meta=None, top=50, place="Neelankarai"):
     new = [l for l in leads if l["entity_id"] not in prev_ids] if prev else []
     new_to_db = [l for l in new if l["first_seen_at"] > prev["created_at"]] if prev else []
     dropped = len(prev_ids - current) if prev else 0
-    by_status = {"broken website": 0, "no website found": 0, "possible website": 0, "not checked yet": 0}
+    by_status = {"broken website": 0, "no website found (unverified)": 0, "possible website": 0, "not checked yet": 0}
     for l in leads:
         s = l.get("web_status")
         by_status["broken website" if s == "known_broken" else "possible website" if s == "found_possible"
-                  else "no website found" if s else "not checked yet"] += 1
+                  else "no website found (unverified)" if s else "not checked yet"] += 1
 
     out = [f"# Lead report: {place}, {ist_text(now)}", ""]
     if kind == "baseline":
@@ -100,8 +100,9 @@ def build_report(conn, leads, now, meta=None, top=50, place="Neelankarai"):
             "- **Score** (0 to 100) adds points for: listed website not working, no website found, an active social "
             "page, a mobile number, being listed in both sources, business type, data confidence and distance from "
             "the centre. The weights are starting estimates, not measured results.",
-            "- **\"No website found\"** means our checker found none. It is not proof that none exists. Check before "
-            "contacting.",
+            "- **\"No website found (unverified)\"** means our checker found none. It is not proof that none exists: in "
+            "a test on businesses whose real website we knew, the checker found only about 1 in 5 of them (its guesses "
+            "come from the business name). Check before contacting.",
             "- **\"Possible website\"** was matched by name only: please look at it yourself.",
             "- **New** means not in the previous report. It does not mean the business just opened.",
             "- Map positions in the sources are approximate: use the name and address.", ""]

@@ -58,7 +58,7 @@ class Migrations(unittest.TestCase):
     def test_idempotent(self):
         conn = fresh()
         self.assertEqual(db.migrate(conn), [])
-        self.assertEqual(conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0], 3)
+        self.assertEqual(conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0], 4)
 
     def test_unique_key_enforced(self):
         conn = fresh()
