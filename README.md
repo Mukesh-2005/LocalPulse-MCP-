@@ -11,15 +11,17 @@ Free tools only: Python, SQLite, GitHub Actions. MCP is an optional last layer.
 3. Done: website checker (`python -m leads check-websites`). Checks listed websites (working / broken / unclear)
    and looks for hidden ones by guessing domains from the business name. A guess is accepted only with evidence:
    the business's phone number on the page (confirmed) or its name plus a Chennai-area word (possible, flagged for
-   a human look). "None found" means none found by this method, not that no website exists.
+   a human look). "None found" means none found by this method, not that no website exists: in a test on
+   businesses whose real website is known, the guesser found only about 1 in 5 of them.
 4. Done: scoring (`python -m leads leads --top 50`). Each lead gets a score and a plain-language reason for every
    point (broken website, no website, social page, mobile number, in both sources, business type, data
    confidence, distance). Weights are starting guesses in `config/scoring.json`: tune them from real outcomes.
 5. Done: report (`python -m leads report`; add `--post` inside GitHub Actions to post it as an Issue). The first
    report is a baseline, not "new"; later reports list only leads that were not in the previous report.
-6. Written, not yet run on GitHub: `.github/workflows/weekly.yml` (Monday 08:00 IST: fetch, import, website check,
+6. Done and run on GitHub: `.github/workflows/weekly.yml` (Monday 08:00 IST: fetch, import, website check,
    post the report as an Issue, save the database to the private `data` branch, open an Issue if anything fails)
-   and `connectivity-check.yml` (run once by hand first). Unproven until the first real run.
+   and `connectivity-check.yml` (a one-off check). Both have been run by hand successfully. The first run that
+   fires on the schedule is Monday 7 December 2026.
 7. Done: read-only MCP server (`python -m leads mcp`), so Claude can answer questions about the leads. See below.
 
 ## Use
@@ -44,13 +46,29 @@ the OSM extract is older than 4 days or the Overture release older than 60 days 
 - "New" means *new to our database*, not "newly opened".
 - A partial import (fewer records than the floor in `config/localities.json`) is refused and writes nothing.
 - Records that disappear are marked `missing_since`, never deleted.
-- A Facebook/Instagram/directory link is not a website. "No website" means "none known in our sources".
-- Chains: excluded via brand tag, a name shared by 3+ businesses, or `config/chains.txt`.
+- A Facebook/Instagram/directory/platform link is not a website. "No website found (unverified)" means the
+  checker found none, not that none exists.
+- Chains: excluded via brand tag, a name shared by 3+ businesses, a website shared by 3+ businesses, or
+  `config/chains.txt`.
 - Category filter: `config/lead_categories.txt`.
+
+## Results and limits (as of 1 December 2026)
+Measured, not promised:
+- **First full run on GitHub:** 1,645 leads for Neelankarai (10 km): 267 with a broken listed website, 1,275 with no
+  website found (unverified), 103 with a possible website to check by hand. The weekly report is posted as an Issue.
+- **Checks done:** a hand-check of 20 sample leads found all 20 were real businesses, but 5 or 6 already had websites
+  the data missed. 39 of 40 sampled "dead domain" verdicts were confirmed on a second DNS resolver. About 120
+  automated tests pass.
+- **Limits:** the website guesser finds only about 1 in 5 existing websites (58% of real domains cannot be derived from
+  the business name), so "no website found" is a shortlist to verify. "New" means new to our database; neither
+  source records when a business opened. Source map positions are approximate. Scoring weights are starting
+  estimates, not measured results. Only Neelankarai has been tested; other areas are one entry in
+  `config/localities.json` but untested.
 
 ## Data and privacy
 `data/` holds business phone numbers (personal data under India's DPDP Act). It is git-ignored.
-Keep any repository holding this private.
+Keep any repository holding this private. Note that the `data` branch (the database) and the report Issues also
+contain phone numbers.
 
 ## Attribution
 Contains data from OpenStreetMap, (c) OpenStreetMap contributors, under the ODbL (openstreetmap.org/copyright).
@@ -61,8 +79,9 @@ Check each record's license field before redistributing the data.
 1. Keep the repository **private** (the database holds business phone numbers).
 2. Settings > Actions > General > Workflow permissions: **Read and write permissions**.
 3. Actions tab > "Connectivity check" > Run workflow. All three steps should pass (and it posts one test Issue).
-4. Actions tab > "Weekly lead run" > Run workflow. The first run is slow (about 1 to 1.5 hours): it downloads the
-   OpenStreetMap file and checks websites. Later runs are shorter.
+4. Actions tab > "Weekly lead run" > Run workflow. In practice a run takes about 15 minutes. After the website-check
+   rules change, the next run re-checks older results and takes longer (use the `web_minutes` box, e.g. 60). The report is
+   held back until at least 98% of candidates have had a website check.
 5. After that it runs by itself every Monday at 02:30 UTC (08:00 IST). GitHub may start it late; the next run
    catches up on anything missed. The database lives on the `data` branch (file `leads.db`).
 Free private-repo allowance is 2,000 Actions minutes a month; a weekly run uses a small part of it.
